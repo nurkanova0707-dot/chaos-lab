@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chaos Lab: Double Pendulum</title>
+<meta name="claude:search" content="A small browser game about the double pendulum for high-school students. A host walks the player through a short story and five mini-games: timing a simple pendulum, finding two normal modes, guessing where a chaotic pendulum will be, watching twin pendulums drift apart, and testing numerical methods with energy. It plays like a visual novel with physics toys, on phone or computer.">
+<style>
+/* VOICE: playful science lab for teenagers, friendly but exact.
+   IDEA: a lab notebook page with a live pendulum on it and a host talking at the bottom, like a visual novel.
+   PICTURE: the canvas with the swinging pendulum, full width.
+   COLOUR and TYPE: warm paper white, ink navy, blue and orange bobs; Nunito for a round friendly voice.
+   LAYOUT: one column, canvas, dialogue card, big touch buttons. */
+:root{color-scheme:light dark;--bg:light-dark(#faf8f3,#14161c);--card:light-dark(#ffffff,#1e212a);--ink:light-dark(#191c28,#eceef4);--mut:light-dark(#727a8c,#9aa1b2);--grid:light-dark(#e4e7ee,#2c3140);--blue:light-dark(#2e86ab,#5cb3d6);--orange:light-dark(#f26b38,#ff8a5c);--purple:light-dark(#7a5cfa,#a08cff);--green:light-dark(#239455,#4cc983);--red:light-dark(#d63a35,#ff6b66);--board:#2a4a3c;--chalk:#eeeee6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Nunito",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<style>
+.wrap{max-width:900px;margin:0 auto;padding:12px max(3vw,10px) 28px}
+.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.top h1{font-size:clamp(22px,4vw,32px);line-height:1.05;margin:0;font-weight:800;flex:1}
+.top .lvl{color:var(--mut);font-size:14px;font-weight:700;white-space:nowrap}
+.pill{border:2px solid var(--ink);background:var(--card);color:var(--ink);border-radius:999px;font:700 14px "Nunito",sans-serif;padding:6px 14px;min-height:40px;cursor:pointer}
+.stage{position:relative;background:var(--card);border-radius:18px;box-shadow:0 1px 0 var(--grid),0 8px 24px rgb(0 0 0 / .06);overflow:hidden}
+canvas{display:block;width:100%;aspect-ratio:4/3;touch-action:manipulation}
+.sub{position:absolute;left:14px;top:10px;font-size:14px;color:var(--mut);font-weight:700;pointer-events:none}
+</style>
+<div class="wrap">
+  <div class="top">
+    <h1 id="title">Chaos Lab</h1>
+    <span class="lvl" id="lvl">story</span>
+    <button class="pill" id="lang" aria-label="Switch language">RU</button>
+  </div>
+  <div class="stage"><canvas id="cv" aria-label="Double pendulum animation"></canvas><div class="sub" id="sub"></div></div>
+
+<style>
+.talk{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:end;margin-top:12px}
+.face{position:relative;width:96px;height:96px}
+.face img{width:96px;height:96px;object-fit:contain;object-position:bottom;transition:transform .15s}
+.face.speak img{animation:bob .32s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-4px)}}
+.bubble{background:var(--card);border:3px solid var(--ink);border-radius:18px;padding:14px 16px 12px;min-height:96px;position:relative}
+.name{position:absolute;top:-15px;left:14px;background:var(--blue);color:#fff;font-weight:800;font-size:14px;padding:2px 12px;border-radius:10px}
+.line{margin:4px 0 0;font-size:17px;line-height:1.45}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.ctrl button,.ctrl label{flex:1 1 140px;min-height:52px;border-radius:14px;border:2px solid var(--ink);background:var(--card);color:var(--ink);font:800 17px "Nunito",sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 12px}
+.ctrl button.main{background:var(--orange);border-color:var(--orange);color:#fff}
+.ctrl button:disabled{opacity:.4;cursor:default}
+.ctrl button:focus-visible,.pill:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.ctrl input[type=range]{flex:1;accent-color:var(--orange);height:32px}
+.note{color:var(--mut);font-size:13px;margin-top:14px}
+@media(max-width:520px){.talk{grid-template-columns:70px minmax(0,1fr)}.face,.face img{width:70px;height:70px}.line{font-size:16px}}
+</style>
+  <div class="talk">
+    <div class="face" id="face"><img id="photo" alt="Arsen, the host" src="data:image/webp;base64,UklGRhoiAABXRUJQVlA4WAoAAAAQAAAA8QAA7wAAQUxQSF4KAAABsIb9t2m71X+MuWI76UVtJD23tm3btm3bbq9tI6ltO6wbJ72N9xjj/yH1nmuurxExAahzSQC6/nDX00486ZTD1+5VYWFNguaqwA93+fnzH7e48KxXnv7fLSdt9D0AqTHIF+rCSURE0e/CT7iwu3vwC/2j327TCSpNQJLg6y/1IunmHlw43N0sSD66AaDFJwpgwMCBA/t/v2PVVTuGb/a7f/z1738aQwt+7XBztn48BFXhJaDrCaPGjR8/ftzHs2fNmvV5i1/o/IaNfKkDqeQEGLzJP/k1beHgNx4tTtkZqdikQjr8HdLMvzC+kN+6cc6JSFJmCvT8BRnO77oHj0QqsoTul75Od7ah+6x1oAVWYfXHSWd7Op/vI1JaothjMlvOdjXeCi2sBByzgC22b/hnK4uWlCRUpzKc7Wy8Ep3KSRPQ8Sgj2Nbhsw5AVUiSgMGnfUwPtnmwdQC0iARYft+XSWP7O+eMkFRAgnTBNNKCOTT+BpUUj0ivv5LmzKTPPxBV8SS9kwuC2YxoHQItnIR92GJOI2wHaNEoer8dnhU6P1pMtGBE0t10Ztb4J0nlIlrdSWNuw1vbQ0tFBLfSmF/nxCVEy0S0uoEWGaLxSlRlknAsLZjj8LmroyoRxcrTPJhn55OLI5WHaL8n6My1893hkOJI2JfGfBsnbQYtDE1D3grPGI0nSyoLSdiLzowH53SgKgoBtn8+skbnA12gBSEY+nsymHfn7/pDi0Gkz8M0Z+5b/Gt/kVJI2Ict1qBxVHeRYrglrA6ixf2RikAUN/w/WIsW/xGRElAcw7p0/lNRAoofzXCvCeMRqFCACafSWJPOR/qIFoBi4GhGTdD5906Q+hN0e55eF3Re1EWk9qBY8xNGXdD4i6r+RJb7+fyokxe61J6g2zMM1mfYpkh1B8Xm0xj14XFW/Yl0/2kEa4SvdobUnOIGOmvU4lxJqHdB7zFeJxGttVB3ijVajBqh859dpfaWesJrhc69ofUGwdAP6XVi8VhnSM3JkHH14jxcE2oOQybVi/FC1B2009ULok6cowdAai5hEzJqJLhgOLTmVJa6bx5r1PliP5GaQ8L3ZjBqJA5GQs2Ldv4pjfVpvLT+FItPZ9SH8/UOkfobOM5rxHgUEupe0PlpWo3E3lp/EKz5Fr0unJMXhdQfFJeF1USQp0NRgEmPZk1EzDoMihJUbD7fox74wQBIEUBwGiPqgM4jUZUBEs43r4m9kApB0P0deg04JwyDFIJixGeswXDbAYpymF0LPAUJpSjQB2jZcz7QSaUYoLgjasC2RUJJ/IrZc44fBCmK1acwMke3E5EKAoINZzLyFmaHFYZ0f4eeN+cFoihKqf6bOeeE/iiMhNNpWTNeiITSWG9BRM6ce0hpKH44iTkLzh4BLQzR6u+0jDmf6yoozQpnZs3iTqTiSNiLnjNeWiCCoR8wshUxuwNaIF2epmfLeD0UBdLp8XwF3x9SIki4lJYr4+1QFMkujHydLFWJKFafx8hU+PZIJSIY8nGunC92h5QIRP5Ky1OLP4aiSBPOZStPHvshlcrRtCw5n+sqUiodsxg5Mp6PhDIV9HyDnqGI+WtAi6X3O1lyjh4IKRXp8lBYhowPq5QKEvbhgsiP89VeKBaRbqOYYYvXupULBEN+PDFyEwt4q0i5QIBTaXkJ8s3+IijYJGt8HpGT4GcPLQ9ByYp0fp6WEec1K/WAoGwF/85KxDpQReEm3J0T59M9VFA++4Tno8W7oShexTotRjaMZyKV0EYM5jI4b/0SEhn4fHgunO/2hpQPEvZkKxfGkSooYa1+TMvGvUhFJNLzYXoenAcWEhKWmRSeg+DcEaWEhJ/TcmB8qLOglOTYXJyDqpiwpUcOnNsglZJi1XmM9vN4qz+knNZo5cB4HhLKadGJGYiY0QEtJkHfMfS2s/g9BAU1YEIGnLtIKqluL9DazePpnoKSwqj2M+6BVFTyQNs5/9RVpFGFzxkORVk92G4tnoGEssKoNjP+RVXKSqo2c767KBRFrVjxc7ZzxJThSCitta2tjD9GhbKWTrpTRHvdKKmsFED3t+ht5DwFRSUJQzffZIMn2iq4d1EJsOvbQQbb2teDlpNo5zuCwfYOTloUUk4J19Gdbe58vmtBJexkFmy/JzqXk8jA0XRm4OkuUkwJV9HY/sHpi0MLKWGT2R4ZoPP3A0SKSDB0LJ15mLkstIQk9fg7jZkYPQBSQhUuZou5mDBMqwJK2HeORTbG9gSkeBK2mcdgJoMzbrn5IGjhKJb5iM687o1UNCrdHqIxpzY/Jo2AFoxo9TsaM2t8pZdKsUjCVWwxu8YbkYqlwolsMcPOXVAVSoWN5nrk6e1hqIokYd2JDGbZ+eSiUC2PCiM+ojPTzrF7AJUWRsJSE2jMtpO/Xw6QVBIV1n6HxoxHcNolSwNIWgaSFB0Tacy7kdP/tX0nIGkBqEC2eoUt5j6M5LMXLw1IknpTgW47MuiswTCSU+/bAEDS+tIEbPgvMpw16S1y/l936QwkrSdJwPK/NLqxRsNIPnX+UoCq1I4kYNj100ljzYY5OfnqVQAkqZcE9Dx6PGmsY2+Rn/98/R6Aan1oQrXrK2QrWNNhpL94ymKAJqkFScD6D5HmrPGwICffsyqApPlLwA9umkd31r07OeuPOwwCVPOWgC5Hf0AaSzCM5JiLvg8gSbZU0GWHp8lWsBDDnPzwvg0AJJUcaQXs+DRpzpJ0I+ePPPMHAJJKZiQBy/2ODGdpRovkh/ds0AlAkoxoApa4eRrDWaLhRi545Jr1OgOSJA+SgEXO+YA0FmsYyQVPHbe4ApVK20kFLHH2WNKCJRtmJKeMOmYwgKRtpQr0Om4iacHydSc5+vofVYAkaRdNwMCTXyVbzjION3LWoxcvB0CTfPckKbDcDeNIcxa0G8mpfzvmBwCqpPJdkgrARvdNId1Z2GFG8uM/HNUXAJJ8VyQBadNfzSMtWOJhRvL1C3ZYozuQvguSEjBg35EkLVjsYUZy7gtn9keSb0sSgO+dPpoMC5a9m5N8bTt8S5KAtO6tH5JubIRu9DNTkm8uKdBzv0cXkOZsjO68BekbkiTAoqe+TtKcTTKMp0G/CUkANv7xRNIt2DDDuR30a0kCOu3+3xbpzgZqfK2vyNdIgO71GEkLNlPjZUhfTdF97wdJt2BTDf9sJehXkt2eJt3YZI0/1a/2F9KdzTZi1nDoV2E4G6/xHvlKFmy+wRlLQ74CG7HzaKSGZXyqm0izYvjGSA3LeBu0YQU/GQZtVnTfFqlhGS9pYCNVGpbz/WGQZhWcugy0ac1drWnRuR9Sw2rx9MZlvBzauB6p0LCCszugzYrGo1E1rl9CG5bz46GQZsXg3kgNy/hXEWlWwamLQxtW+KZIzYrGMxvYj6ENy/loBWla4wc2rwmDmlbws5WgzYoR2yA1LOOpjavFaxuXc6RKwwrOHg5tVgzuhaphGa9EalwjAWlWwclLQpsVnXsgNSzjlY3L+VIPaVjBGUuhYdF9+8ZlvLCB/Q3RsJzv9mPDDs7dYiKjUdF5OlZQOCCWFwAA0G8AnQEq8gDwAD5hLpNHpCKhoaJQ+4iADAlnbuFrsNNd7p/ISMlDR3BXOv+mT/J+YB1qPogdKF9yvs1///OgP6X+Kv7AeXn+M/J391PXnzhe/fcX2J83/Ztm0/GP7Lzx8MflZqKe0P1o4t2xn/S9Rr3j+0/8jxA9eDwJ6N/6V/ufKk8ar75/n/+T7gX8q/r/+Z/wH5IfTP/df8/7zPdD+Vf4n/q/534Bf5L/SP9x/evyr+a/2I/sN7Cf6v/fgVDjvuwDLjiINaUC7LS2AR0inqM0XHLyEtV8kUPbFPxSIC8ZCJ8/jXkxLByzxIFgkBSAFmO55xvNCYCW6BVyjJ7jT3pI/+0szwjXewkzsaeyQL4UWELoGpv4Rva/bphIHobDLWoit0x7JFRPUHrxzgElne7wWNjdZVlqcH/G5guQQscYvFYuBnkd+HNMkKUVmVQT9R216sUjcbqco2EvgUInrwOp2InLKXanEzOAi7cVOZ9ovszlpqm/AxgENKf+IpORo9uzYj8bCmLlWLv5JB4HQfrwTIZrRC2HeXEmd0ffEDKOFYgxbMMx7lxWTT0mvIuB8kE9ofZQLHL0hGVsOqkIckyvrG22foJF15g/oCb/XvOdPaTkh6s0qnhXzZvQ7Ws81VwwZz5jMYyTjd4vbWg/MmgrjdFL2vP8f48BJLQxuEa8fLUcorMBD+utZ4SZhWNxsd8NrMtXKJYKb4IpAop1vkaSMxLX7u8jSrPXkxLCMdkbWkilQ1ArNVnKeExfz/LRpqrp7Rn89VNQtwkdnyfIgfYsmJYRu4kYggW6hM9jPH3yTewkzTuhInVzAskXgbmejIHja6vZyJpuWDKQhNsvvyd5MBmaej9FF+/5gz//9a2FBzNU8MmBzg06XMOApBeQAxW/MVxYlK/yvrEQHFl80ZoJV+vThj4xwq4dmkYU7TlEevW9r+IgI3+o916TFdD4t4UDS0t3YcF3NsFlf5HOv3R8YALDz0sey9hj3A5EFx0WF42mpXueVolWdyH5kTih8qKlyCHOmvyy/Uo+G04sB9FBMNHcdgNUnlxRuDGzRPaXjHdaEJki18NGEdX9avr2gMZdeQQ+FP5H/DhIw4z97bU2QM4khm50eeltDBRRAo4CEeTde0f5l0BHpfW4Lc9Kxefx5Oi2+yTOGFg+m2HIfau8Jroer6Bug9f/WBLwuktJvhPnC9QAAP7/CxjJ26HGctvYU3a5FE1MJbGaP5wcXXj/MIfTZNvP3agCjMTT9zMxv/L53ZTXtSIZLtG9fYf71YqZYu/jBMNiHJAtu+QXGyT7hRW7AeA5cB+j0v2AEScLL6R8VPm6N5Is991DnjQz5dq+ybBXsbeeyQvVo3E9/KndtvG7gzbq5ie39NWMlDdJvAf2nCqu6NcHM0Ri06Z/CDW6/md8UdTVMogEmHLfsnfb2A6UqZrhFZrpNjvGoHzVCDQsL6e1zZCzSRk0bsDiXfCqWzHVQfz/UaewVjv7pH14wU1JfHn/e34QP6AYmE4TrzMYIziDEtTBAvDNVKWyid5VH/gzSUc8rP5s7nuh/R1FDLyu6hyXQZJRnTlGzXdpItig1ZrhhvRiqDVqUZusY5x3WfH+h7bZEb5LH9/TwGh73XPCHLIf08qGAju9MclBeOLIPO9sxXrceIBGxwyCGvffTxnpfQ68a/Q/e4IY3NRkd+Bn/vPWl/59pLE0zTt7o7usX1diU5ixKx8rKIsIkggra7DL5jffvyvUDMIA9rvAUXzc5aA0UBZZp8zhAc+HDa3g1+nQ7H7YVA9jvioIrfSQfHl4VeU+u3BVJTn8/ejLKvjsisF61VN2aY/JT0P+JRnw8s8tavG0Hocb8H13rgtWFmR2Cbc/UlB8/4ezAFTpMQZQ8+Pkrp5U4fveRKn5U5tv/5fEx2BLVLUTBITwP4XtXHlXjrxBsEeO98BTSdyXha2ffE18E2KfwvTM10b3Rr0DZIb5ObHANxeMsT1HvTAbzhzUBvAHt8vNBCo/d1TYxvNGbOpciBD70jR/8zPCEJXbsofkgy/6HrplqL0cJitWRJs64gl+EtVh4kZf2irfc3nG0xW3+H3JCT4MxZlyK2LqmiRxoNgF0EeBz5Ea9PqP6YLii5P0xmdqj+uZC46O0h/c3UenVu/hYukdj0WTHV12KCbiiW8Pbuzicufw8oACtXGFpc4V3WsHkwP5O/feMtYEF60be4wCDFoWYk4NjLqITznsdz761osaUV9LZRmeOvFR26Av0M61CV+7Oc8nlQDmH4my8R489192tkeQV2z5wQSj+5dpa8SAucwC4iJrgaoA8df4jT3Qhi6uriDD3d+Uc8oFEVNatx26GkdUaxa3pzLsla5cnQRAp/SYmiMMcTQBa48VNlQ88fmHOb73LspblNXLZcbD8Kj2MzZ0N+i/lrPFFHp72GUeVRrRtNY1jD7gupjBH4GsvWexGbDW9/3d+NTgYD2wZassgQ0p/QjEklSS9xAKopGKlisxRGGYmXQEvXIetU/DGMBllTzhazsWr7QJ1+mT+D4hHPFBY5/yh3pMTRYm+FoCOcIAtylRvYpnt6HOQqw/AQjsa6wNw1u+vtI6JV9L6WY3si43N0v1xplTKLx5ORCXBVNNT17TmFFfY2Ozer2pY11U3JK408Ntlw5Xk69N6X/SXD4Yv468jPaDjoD/Py9tbm1W2AAn7GompjgjhogC1RZaidiSFicY0b7za69sOnXQyEUBcaqS12h/5ilKayAcOUO+70jFjeMYw6SLdwS2Mi1Lg1OXFZg+w28YidWp3jKQNGWPOl/BXU1uomxMvfsz/bkMCADhr1+1BJT6EW+Y5775IBX/p1HJjF7eyCk2156yab4MSYQNwBKf5XZhcgj6oSYrU4jchdBFlLTlZEERSbI1FAn3REw+Ggbhyz3E8vfnNpRxcr0ILwEnW/jQspljNy6i2DY+IklmBjRVEBOiRIRaTgwFg9xqabf4BqG6uiNxBYjONeqmXFtuVkM8W/4RMiF4QwdZxYo17ONjLJHpGMZANL8KDRG+7Rd6H9xqmG9ppap7TQ6NX7LjJUyFboC/x1mx98Bs9LqAJ9qim5UyqxvgA61xONfHmPIyXEmBnd7lG1f34K+RBlSkLZ+Vq0vvFJc05akd9cRKUgk4on8hXJvZ6nG4rmSUsPrbfLGOhJ1PMhL0kNcyTUTUB868Qfhb/ytUUU5/Ela5cHfI8EXWACoqDNtvBq/rWrlxqJjEeodW/ldNVKUhmkhROVw6Mk50EOvvcdLufIQhca/LZBbp882eaDkcGHVxLfukO3CgTdk6VGXdycQpN5BrtM/BIB1+VmDM/Rr4QkHrTv+tXopsx8ECAmZUBKivFq8dxXbG2yWK3tSADq2j2pEXTE5HBuU8E6+aKlF+fOPaWzcC/uKCoVC8FFgq7a90TdqdL/3PT5aciQQ3bfozDQ8NimpkIuSEVQPvTJnL3+YSthzbYXp26a5HgOd55uIXqrjchM7ecPN2yhyBUjJYFf8a+ZG2bcFvBToCvUn5r7YhPciVfVIyEtwcx/bDJY5KzTN2luUithf0GCUmW76zp4JCxl6eJaWKYVYmt1kFp3tw6RQVpYzeWhItzt9sBCbwFQ8BAhIlpPBP42694xJB/q5T5Q4CS7L++JxAAuVsBM7N3vJEspBk0xbSgArOXYUE1vlhpmsbPbdjgu3GncLMf0AdPa9RpeFVbg6nV154HtIQW1IZFlLM7dErl6ClozLzukQzqv39sXcS45eNqDD6dWffQxFw/RudV/jCilTBoLS90mkVupzpO4uRDcm4FWbZ063u73JnbtpU5ydkNpV3D1Rp4vTftXh10PPRbaopkl3jNvcczXFVv8VIA893VzKMfDcMLWx1H5S5i/JOoLnRstlEB705MDX1/k1ygC1HDBxuYasWMk0eFOVwI6LWMYhDSRGeFdFLAlMKpZ723ucAKkPBI1xMH/abQ4B5GAkL/FvHdQRGaevsMInI3bWoACapJPFhfVJW6uSAIS0HaDG6vSdix+fUD8NMyDTF4S3CGWOVz2i4ehwUbHhdZes+VyFeLab3YMkpQB1JaQ+mQY3KGFMDggMV1cfJyQ2bsHp0/K28hYHkhxo5Tbu+s1fZBu6BJwTj/A7lUbKQ53af4JpmuuLnOuCHgmcCL6Fm0Xa/QPYgwq/NNDuITVuLyPkfw+E88GqFGM/S5gYeSGe6AG/jNEro0QAiI+qm7oCTDl6DVLQOqvRAiiC866QP74xFjg0ZB0ugFMpSL9Oss+sRro782y6Rv0k1bm+EJdS6+WN/zqnd5sVCZLf/9Cb87hNboa/ZGm4ZxvMHBDSqIizgZKRf0OuUSs0HhM3ndudgJLbUEIyIwUcczLpjZ/X06ExVBp3JVl1nrYsHW/irItjNSs3GIUkCiJZtCFQ3bDrX8sy5rUqetx/iHUWp8GIlqYgKLWLy3zIHhubncTXYVD1Yu5/+T343ZhO2sVttWN4FgQ86fsMvbUMqnj5ElRxCVz7N8Y3mWEbR1dsFCPFr3AK/F0AM0Wijht2Q9pLr51fjUy5Va/MpwVOt77AtETWVwoK8zQTcY04ekfGvf56PoN7xfi4xX0NZIwCkARVml959B/zklyVWglt3u1xt96P8pYW1fKOT4SOS/GQdpTPoIJAsYAJr89lyk+MyWvLE4gjqRA7RjyXvIbmmBFTeWU+H9XJgjOr+TioOdSkBxZdDeaUQMYrhYL7k5tNWYlHWzpso2gl7HWi1dIlrwge3vyDE8nZRTRPp38cu1Z7aZid6RNSZg6F0uxRFWae+WD3UB6+Wmq4jnpFBWvAlj2NalBq8lLsAq+R08O2rayhhPbsJuMgIu+RZ2rNiJF1qGHD2c6j5Jt5eyReFGjMEazD51vHNuobzs0XQdH/vdsr02pQcwXG37TZmD5HE1QKjzeRv8WsdP7JGO1jXzfq4UL68nQX2asXfNqe6v6FfhhUoB21DU63VKt60TgMBObKTSvyP7G+Pu/J52VCHLOq/H8x6977sVxb/zKxzdAW7ADn+ptgpwS/hF2V7OSZu0GjitH+ZzwDm2DqC27gmaFe751+N5NEKXW0tO52s6Pf9e90k6Smuti7j5KuVSn/kSNah5PE1lkmW3fm4dhLOytNiS2FNjxWmFtaN+5qBwVuk0YOQq5OHvikmBBF4EkydhsXbr6sheXg6q8WF2qAK859Uqhc7V7xK/Yl/qKhc2msxUwADeHYap6VNLaeoS39XVM6hG9h1fCJlWe0W790FqWyR88BPUpbPlOGIeYWjYeZdGTM4Mn8QuI7dnYwwpmEWDUzbAm5cX+ui42pthYRit8NuLtB7MtYpuWKC1lWYjEPWaRSCkSjv47kn6bjhceHSp9solL7jy44ArM+KLMK4TxVvZxl/zbNrwc0f6vhUkyBJF9xN1xwc3I8yQlwQFqLN3resNoEfXkY4Q3gr5HDPfJlO0vI6tZtV1tB3s0zyoC+32kaITmDhBrvTx2DQUxWghzehukipACEz7kdMhPmApU5sBZ+0k7zcHykGPRvM/9MdvcbdMobOYWxEYtH9WwIec5pFh9IvErw+fZA+cCI0Q67aoXz5aaFdJQPM0J+ayU+ZS1Gtm/OUXv6FGl3t+7PrRO0rkCpb1H9pLg6W7pXgoE08D295IsFr56vQVqkq1uAGlShk5rVMAPbjZjPnKGGj9scXGvm1n087ikzhVUQOuzQxDjX0SGRmTc5aHZOzaP9QtXSI6vO0vvqVoYVjpA/FXPBkz13Cq3ZKnVe+o7Yd9oRQAftCd7mbmaBpzVnIAKwhmxncw+5Aip+IqFepSfeDtXOz0igiyQT+ZJVm9BOhGQtY8SqiSsKNUuI+7cSFc+UuYqLzBw7l6IGz90HL3eipg1M2QPv+zJRvciFOfjwEZEV6Av2BaZyUT8l930A6fqiaWFpyZ/H9ydo7kTC25PhbKneaTpmVd0WxjA72svXqMaP9TM7CfflbETTSgDAvY3Nwj4L1nM1sTIP08HUkcNHaf4QS6rLQCxKOdSnLghWnYGbla7FwZpN8BclvKAv19YvPwa4/L9gYLKRFm+BOmCUAVnLQlXIBDc61+DuFIdsTGJC75CHBgZUxqK+oqoVOAgcgNdbyFlGGIML24WDa5a16jZ0FFr2Ay/xOgM9IkLwNFNXLtTj7D2Pki1Vi89/0/fAurMtDBew55gTK09Ed9NDKIx4FdynVrKgbJ4tsoV0FQMICVw038U2xPSjrrMYMvMHrGjAzEO73XqMz/kzdP2ZEV/2NpaLF1PrZgh/wPZdslW/nbTOi138gnrxBsa3VTygAhdulWZs8P+pJeRRV/fNx5YYABV5V1b48rMwD7r4A4sUJRGePcMsjHsYha07be6hgnR2GQAZZj2SnnRY2Qmyku7dKGSnfuV77DpXXabHMh2U1lYUotL4Dk8TCaMvnWMyp79rmiZcwEPLc4eGZgki2T/GUTmfjMauJp0ANaSw7YyyYoZj3EIT3Hv6l6ZmYyWdbunuZq2cJWWcU4yKh1XFV/2Sa4VTqROLfyATuaDvDxUkep0CSPTdZMl6OA8i6+AZQoWDJu45cnV5d/eic8Z71/AYgsHHR3wdy86vJFqqDSkRNP/9CnVV265JGxEEP5cYbT7Et70fptnsaPDMmwJxtNdViFv7akjL97pHGwI8L9/ev1XtVzbOCt6M/wu6UyqyDxJ4yPxFQhjvf7/HWupPNxzk8ajGfWCf2xFO1vIyA11z46eP5vO/WXLb3t/jF+i6QBeLPIeLi+PY1t0YLQL9z9j6YFn1QVKH0AKWXH5f19Rg+oozOJ3LUqDzqY3V3TTEY7bva7tmWppfimZi4ECBr3iU3wG9BG6K6fT1DgsBFBnOMciElNeUKPNV8wo+I5+aXK0gSUGqIIygrZ8cQqwafJKcPLWgN/FWvo2M9UF/acvCv5Vgl2iRZU/5/Kd5iG/3q9Jdd2swYxAm1lePUsQNOSQZBcjWq5vVwNYdeXbhcvnzcCcNyRl+Nc2JjBIYeXemv72eS50rQihLxoC2YeuY6CBzr9e9SVfRNPhRoIBTvDyuQ5654vCUVkSgqj5AEdF4lf/OnJFFIZ1H4KK/ougNbqeOLe4IGLT49KLwV1jhXPyBcsxpRxSqWcUUOKYA2dEY1uBg/x3RHjA06Mn0Vhod/eOZYLc7qJD7j5N9xaLbrv8xSS+PHTMNI2A6rS5YDxCjCIcqnm+htvACaMQUt7tmt24nLF6I56Ceog12mV5IQbx79PzkO/25LcgKGVDLijgfAmI+4RBsTgQkmqleNOpLO8QRmY6EfhwO31qCrBc/7uaTxsLdf63GjJu23fOyfRkgasZ3tamaO3HaykGMz1VXqpbKJ2MYxhpVHbFn1E+hEO4PumzX/v8sqrd9hX1MtLhvK8cLeNfZzO30aBNn/pCGzmdfW23dJfm62zwq6yKS7zxcX6ZlgOSpeRubwSzyfw2S+exXJDGofZow2DlZESn/DhtR2l458mKqocEt1WT/yoWAi9XMq6ObSbGp5zctRY2w5PcEW6cgYYhKWr1uBBvoRC3Pg8ASw2WqQopqwkMeP719k0XtR6kdYOUF4pt4ZIoVXguf1HGJaQFo+cBuRFx2cTyfdl6VAsuId6wQ7KBkXxt6C+ET2WGyeBp7Twsl09KmIvtaQTbB4PyZXpE5uqvq4+t4VLqiAqQ2vIOau5UAYvqDVGAIO1fhqbfk+LgoCdsoqgreXZC5fG4wivYwkVBiHSKb215MWHZSNIrKrkp1/R7o9L1OiJM9IIccSLx8ngXHitH+XbCy9rYRztptzX/R9/gL+YAFXhAceh72caLfDZCbj9C4rtl79HOuCnL6F65JJIvhw/NrKeJVnELR6ErOPN8f/1eLMGvtBfCfCJ0jE+WfDncXYSqnE03/dFW69+2CqoQsX72ba4OKX7nNeSMk1Bf6JMSSQujCQJylBuZIimjhoo05UpG11r6Oce7GJhFaE6I++IalPXHGJXZMJw99FtwX2z91hNfyVxMlj/pVCa9iSSZcWOdJPvKwzES3HBCqzytWT9jPm8uRMaTgAAAA="></div>
+    <div class="bubble"><span class="name" id="name">Arsen</span><p class="line" id="line" aria-live="polite"></p></div>
+  </div>
+  <div class="ctrl" id="ctrl"></div>
+  <p class="note">Team BelowZero · all physics: m₁ = m₂ = 1 kg, L₁ = L₂ = 1 m, g = 9.81 m/s². Levels: <a href="#level-1">1</a> · <a href="#level-2">2</a> · <a href="#level-3">3</a> · <a href="#level-4">4</a> · <a href="#level-5">5</a></p>
+</div>
+
+<script>
+{
+// ---------------------------------------------------------------- physics
+const G = 9.81;
+function deriv(y){const[t1,t2,w1,w2]=y,d=t1-t2,den=3-Math.cos(2*d);
+  return[w1,w2,(-3*G*Math.sin(t1)-G*Math.sin(t1-2*t2)-2*Math.sin(d)*(w2*w2+w1*w1*Math.cos(d)))/den,
+         (2*Math.sin(d)*(2*w1*w1+2*G*Math.cos(t1)+w2*w2*Math.cos(d)))/den];}
+const add=(y,k,h)=>y.map((v,i)=>v+h*k[i]);
+function rk4(y,h){const k1=deriv(y),k2=deriv(add(y,k1,h/2)),k3=deriv(add(y,k2,h/2)),k4=deriv(add(y,k3,h));
+  return y.map((v,i)=>v+h/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]));}
+const B=[[],[1/5],[3/40,9/40],[44/45,-56/15,32/9],[19372/6561,-25360/2187,64448/6561,-212/729],[9017/3168,-355/33,46732/5247,49/176,-5103/18656]],
+      B5=[35/384,0,500/1113,125/192,-2187/6784,11/84];
+function dop5(y,h){const ks=[];for(let i=0;i<6;i++){let yi=y.slice();for(let j=0;j<i;j++)yi=add(yi,ks[j],h*B[i][j]);ks.push(deriv(yi));}
+  let o=y.slice();for(let i=0;i<6;i++)o=add(o,ks[i],h*B5[i]);return o;}
+function energy(y){const[t1,t2,w1,w2]=y;return w1*w1+.5*w2*w2+w1*w2*Math.cos(t1-t2)-2*G*Math.cos(t1)-G*Math.cos(t2)+3*G;}
+function steps(y,dt,n=8){for(let i=0;i<n;i++)y=rk4(y,dt/n);return y;}
+const rad=d=>d*Math.PI/180;
+
+// ---------------------------------------------------------------- canvas
+const cv=document.getElementById('cv'),cx=cv.getContext('2d');const VW=800,VH=600;
+let K=1;function fit(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;K=r.width<600?1.45:1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.width*.75*d);cx.setTransform(cv.width/VW,0,0,cv.height/VH,0,0);}
+const ro=new ResizeObserver(fit);ro.observe(cv);fit();
+const probe=document.createElement('span');probe.style.display='none';document.body.append(probe);
+const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color||'#000';};  // resolves light-dark()
+let C={};function colors(){C={ink:css('--ink'),mut:css('--mut'),grid:css('--grid'),blue:css('--blue'),orange:css('--orange'),purple:css('--purple'),green:css('--green'),red:css('--red'),card:css('--card'),board:css('--board'),chalk:css('--chalk')};}
+colors();new MutationObserver(colors).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',colors);
+function line(pts,col,w=4){cx.strokeStyle=col;cx.lineWidth=w;cx.lineCap='round';cx.lineJoin='round';cx.beginPath();pts.forEach((p,i)=>i?cx.lineTo(p[0],p[1]):cx.moveTo(p[0],p[1]));cx.stroke();}
+function dot(x,y,r,col){cx.fillStyle=col;cx.beginPath();cx.arc(x,y,r,0,7);cx.fill();cx.strokeStyle=C.ink;cx.lineWidth=2.5;cx.stroke();}
+function txt(s,x,y,size=22,col=C.ink,align='left',w=700){cx.fillStyle=col;cx.font=`${w} ${size*K}px Nunito, system-ui, sans-serif`;cx.textAlign=align;cx.textBaseline='middle';cx.fillText(s,x,y);}
+function bobs(y,px,py,s){const x1=px+s*Math.sin(y[0]),y1=py+s*Math.cos(y[0]);return[[x1,y1],[x1+s*Math.sin(y[1]),y1+s*Math.cos(y[1])]];}
+function pend(y,px,py,s,c1=C.blue,c2=C.orange,r=14){const[p1,p2]=bobs(y,px,py,s);line([[px-45,py],[px+45,py]],C.mut,5);line([[px,py],p1,p2],C.ink,4);dot(...p1,r,c1);dot(...p2,r,c2);return[p1,p2];}
+function trail(pts,col){for(let i=1;i<pts.length;i++){cx.globalAlpha=(i/pts.length)**1.4;line([pts[i-1],pts[i]],col,3);}cx.globalAlpha=1;}
+function board(title,rows){cx.fillStyle=C.board;cx.beginPath();cx.roundRect(70,70,660,400,14);cx.fill();cx.strokeStyle='#8a5a32';cx.lineWidth=12;cx.stroke();
+  txt(title,110,125,30,C.chalk);rows.forEach((r,i)=>txt(r,110,195+i*62,26,C.chalk,'left',600));}
+function graphBox(x,y,w,h){cx.fillStyle=C.card;cx.fillRect(x,y,w,h);cx.strokeStyle=C.grid;cx.lineWidth=2;cx.strokeRect(x,y,w,h);}
+
+// ---------------------------------------------------------------- UI
+let lang=0;const T=(en,ru)=>lang?ru:en;
+const $=id=>document.getElementById(id);
+let typed='',typeT=0,full='';
+function say(en,ru){full=en;fullRu=ru;typeT=performance.now();render();}
+let fullRu='';
+function render(){$('lang').textContent=lang?'EN':'RU';}
+function buttons(list){const c=$('ctrl');c.innerHTML='';list.forEach(b=>{if(b.range){const l=document.createElement('label');const r=document.createElement('input');r.type='range';Object.assign(r,b.range);r.id=b.id;r.oninput=b.oninput;r.setAttribute('aria-label',b.aria);l.append(r);c.append(l);return;}
+  const e=document.createElement('button');e.textContent=b.t;if(b.main)e.className='main';if(b.dis)e.disabled=true;e.onclick=b.on;if(b.id)e.id=b.id;c.append(e);});}
+function head(title,lvl,sub=''){$('title').textContent=title;$('lvl').textContent=lvl;$('sub').textContent=sub;}
+
+// ---------------------------------------------------------------- story
+const STORY=[
+ ['swing1',"Hi! I'm Arsen, captain of team BelowZero. This is a swing: same push, same landing, every single time.","Привет! Я Арсен, капитан команды BelowZero. Это качели: тот же толчок, то же приземление, каждый раз."],
+ ['swing1',"A simple pendulum is the most predictable thing in physics. One swing takes T = 2π√(L/g): about 2 seconds for 1 meter.","Обычный маятник — самая предсказуемая вещь в физике. Одно качание длится T = 2π√(L/g): около 2 секунд для 1 метра."],
+ [1],
+ ['swing2',"Now let's attach a second swing to the first one...","А теперь прицепим вторые качели к первым..."],
+ ['swing2',"Welcome to the double pendulum: two sticks, two masses, and one of the most famous examples of chaos in physics.","Добро пожаловать к двойному маятнику: две палки, два груза и один из самых известных примеров хаоса в физике."],
+ ['def',"Masses m1 and m2, rods L1 and L2: 1 kilogram and 1 meter. Rods weigh nothing, because in physics cows are spheres.","Массы m1 и m2, стержни L1 и L2: 1 килограмм и 1 метр. Стержни ничего не весят, ведь в физике коровы — шары."],
+ ['def',"Two angles, θ1 and θ2, measured from the vertical. That's all you need to describe the whole pendulum.","Два угла, θ1 и θ2, от вертикали. Этого достаточно, чтобы описать весь маятник."],
+ ['lagrange',"Instead of forces we use energy: kinetic T for motion, potential V for height. L = T − V gives two equations.","Вместо сил — энергия: кинетическая T за движение, потенциальная V за высоту. L = T − V даёт два уравнения."],
+ ['lagrange',"They're nonlinear and tangled together. No neat formula solves them by hand.","Они нелинейные и связаны друг с другом. Красивой формулой вручную их не решить."],
+ ['ode',"So the computer walks through time step by step. Four numbers, two angles and two speeds, describe everything.","Поэтому компьютер идёт по времени шаг за шагом. Четыре числа, два угла и две скорости, описывают всё."],
+ ['euler',"Euler's method checks the direction once per step and drifts off. RK4 checks it four times and stays on track.","Метод Эйлера проверяет направление раз за шаг и уплывает. RK4 проверяет четыре раза и держится на пути."],
+ ['modes',"Small swings first. The pendulum has two dance moves: a slow one, together, and a fast one, opposite.","Сначала маленькие качания. У маятника два танца: медленный, вместе, и быстрый, навстречу."],
+ ['modes',"Slow: θ2 = +√2·θ1, about 2.6 s per swing. Fast: θ2 = −√2·θ1, about 1.1 s. Any small swing is a mix of the two.","Медленный: θ2 = +√2·θ1, около 2,6 с. Быстрый: θ2 = −√2·θ1, около 1,1 с. Любое малое качание — смесь двух."],
+ [2],
+ ['chaos',"Same equations, same code. We just start with a big angle. Watch: it flips, it spins, it never repeats.","Те же уравнения, тот же код. Просто большой угол. Смотрите: переворачивается, крутится, никогда не повторяется."],
+ ['chaos',"Tiny differences grow huge, like a butterfly's wing starting a storm. Think you can still predict it?","Крошечные различия становятся огромными, как взмах крыла бабочки, рождающий бурю. Думаешь, сможешь предсказать?"],
+ [3],
+ ['twins',"Two twin pendulums, one billionth of a radian apart. For a while they move together...","Два маятника-близнеца, разница — одна миллиардная радиана. Какое-то время они движутся вместе..."],
+ ['twins',"...then they split. The error grows ×10 every 1.7 s, so we can predict only about 20 seconds ahead.","...а потом расходятся. Ошибка растёт в 10 раз каждые 1,7 с, поэтому предсказать можно лишь примерно на 20 секунд."],
+ [4],
+ ['energy',"If errors grow this fast, can we trust the computer at all? Energy is our lie detector: without friction it can't change.","Если ошибки растут так быстро, можно ли верить компьютеру? Энергия — наш детектор лжи: без трения она не меняется."],
+ [5],
+ ['end',"Chaos isn't randomness. The laws are exact, but tiny differences grow too fast to predict far ahead.","Хаос — не случайность. Законы точные, но крошечные различия растут слишком быстро для дальнего прогноза."],
+ ['end',"Same reason weather forecasts work only about two weeks. Thanks for playing with team BelowZero! It's not a bug, it's chaos.","Поэтому прогноз погоды работает лишь около двух недель. Спасибо, что играли с BelowZero! Это не баг, это хаос."],
+];
+let idx=0,mode='story',L=null,t=0;
+let ych=[rad(130),rad(130),0,0],ytr=[],slow=[.2,.2*Math.SQRT2,0,0],fast=[.2,-.2*Math.SQRT2,0,0],ta=null,tb=null,tt=0;
+function storyAt(i){idx=i;mode='story';L=null;
+  if(idx>=STORY.length)idx=STORY.length-1;
+  const f=STORY[idx];if(f.length===1){startLevel(f[0]);return;}
+  head('Chaos Lab',`${idx+1}/${STORY.length}`);say(f[1],f[2]);
+  if(f[0]==='twins'&&(!ta||idx===17)){ta=[rad(120),rad(120),0,0];tb=[rad(120)+1e-9,rad(120),0,0];tt=0;}
+  buttons([{t:T('◀ Back','◀ Назад'),on:()=>{let j=idx-1;while(j>0&&STORY[j].length===1)j--;storyAt(Math.max(0,j));}},
+           {t:idx===STORY.length-1?T('Play again ↺','Сначала ↺'):T('Next ▶','Дальше ▶'),main:true,on:next}]);}
+function next(){if(performance.now()-typeT<curLine().length*18){typeT=-1e9;return;}
+  if(mode==='story'){if(idx===STORY.length-1){location.hash='';storyAt(0);return;}storyAt(idx+1);}}
+function curLine(){return lang?fullRu:full;}
+function levelDone(){const i=STORY.findIndex(f=>f.length===1&&f[0]===L.n);if(location.hash)history.replaceState(null,'',location.pathname+location.search);storyAt(i+1);}
+
+function drawStory(dt){const v=STORY[idx][0];
+  ych=steps(ych,dt,6);ytr.push(bobs(ych,400,230,120)[1]);if(ytr.length>170)ytr.shift();
+  slow=steps(slow,dt,4);fast=steps(fast,dt,4);
+  if(v==='swing1'){const th=.6*Math.cos(Math.sqrt(G)*t),px=400,py=70,s=330;const p=[px+s*Math.sin(th),py+s*Math.cos(th)];
+    line([[px-55,py],[px+55,py]],C.mut,5);line([[px,py],p],C.ink,4);dot(...p,26,C.blue);txt('T = 2π√(L/g) ≈ 2.0 s',400,540,28,C.blue,'center',800);}
+  else if(v==='swing2'||v==='chaos'||v==='end'){trail(ytr,v==='end'?C.purple:C.orange);pend(ych,400,230,120);
+    if(v==='end')['2 modes','chaos','×10 every 1.7 s','≈ 20 s limit','energy check'].forEach((s,i)=>txt('• '+s,40,60+i*36,22));}
+  else if(v==='def'){const y=[.45,.95,0,0],px=360,py=90,s=170;const[p1,p2]=pend(y,px,py,s,C.blue,C.orange,18);
+    cx.setLineDash([6,8]);line([[px,py],[px,py+190]],C.mut,2);line([p1,[p1[0],p1[1]+190]],C.mut,2);cx.setLineDash([]);
+    txt('θ1',px+18,py+120,28,C.blue);txt('θ2',p1[0]+30,p1[1]+110,28,C.orange);txt('m1',p1[0]+28,p1[1]-20,26,C.blue);txt('m2',p2[0]+28,p2[1]-10,26,C.orange);
+    ['m1 = m2 = 1 kg','L1 = L2 = 1 m','g = 9.81 m/s²'].forEach((s,i)=>txt(s,560,120+i*40,24));}
+  else if(v==='lagrange')board('Lagrange',['T = kinetic energy (motion)','V = potential energy (height)','L = T − V','→ θ1″ = f1(…),  θ2″ = f2(…)']);
+  else if(v==='ode')board(T('For the computer','Для компьютера'),['θ1′ = ω1      θ2′ = ω2','ω1′ = f1(θ1, θ2, ω1, ω2)','ω2′ = f2(θ1, θ2, ω1, ω2)',T('4 numbers = the whole state','4 числа = всё состояние')]);
+  else if(v==='euler'){const c0=[400,400],R=240,arc=[];for(let i=0;i<=60;i++){const a=i*Math.PI/60;arc.push([c0[0]+R*Math.cos(a),c0[1]-R*Math.sin(a)]);}
+    line(arc,C.grid,6);let x=c0[0]+R,y=c0[1];const e=[[x,y]];for(let k=0;k<9;k++){const vx=y-c0[1],vy=-(x-c0[0]);x+=.28*vx;y+=.28*vy;e.push([x,y]);}
+    line(e,C.red,4);for(let i=0;i<=60;i+=8)dot(...arc[i],8,C.blue);txt(T('RK4: stays on the path','RK4: держится на пути'),400,330,24,C.blue,'center');txt(T('Euler: drifts away','Эйлер: уплывает'),e[e.length-1][0]-10,e[e.length-1][1]-30,24,C.red,'right');}
+  else if(v==='modes'){[[slow,T('slow: together, ≈ 2.6 s','медленно: вместе, ≈ 2,6 с'),C.blue],[fast,T('fast: opposite, ≈ 1.1 s','быстро: навстречу, ≈ 1,1 с'),C.orange]].forEach(([y,l,c],k)=>{const px=220+360*k;pend([y[0]*2,y[1]*2,0,0],px,90,160);txt(l,px,520,24,c,'center');});}
+  else if(v==='twins'){if(!ta){ta=[rad(120),rad(120),0,0];tb=[rad(120)+1e-9,rad(120),0,0];tt=0;}ta=steps(ta,dt,8);tb=steps(tb,dt,8);tt+=dt;
+    pend(tb,400,250,120,C.orange,C.orange);pend(ta,400,250,120,C.blue,C.blue);const s=Math.hypot(ta[0]-tb[0],ta[1]-tb[1]);
+    txt(`t = ${tt.toFixed(1)} s`,560,70,28);txt(`Δ = ${s.toExponential(1)} rad`,560,110,24,s>.1?C.red:C.ink);}
+  else if(v==='energy')board(T('Lie detector','Детектор лжи'),['E = T + V = const',T('no friction → E can\'t change','нет трения → E не меняется'),T('E changes → numerical error','E меняется → ошибка счёта'),T('ours: < 3 parts per million','у нас: < 3 на миллион')]);
+}
+
+// ---------------------------------------------------------------- levels
+const LV={};
+LV[1]={title:['One swing','Одно качание'],init(){this.hits=0;this.tries=0;this.flash=0;this.msg='';
+  say("Tap NOW! exactly when the weight is at the far RIGHT, next to the dashed line. Get 3 hits!","Нажми «СЕЙЧАС!», когда груз в крайней ПРАВОЙ точке, у пунктира. Набери 3 попадания!");
+  buttons([{t:T('NOW!','СЕЙЧАС!'),main:true,on:()=>this.tap()}]);},
+ tap(){if(this.hits>=3)return;this.tries++;const ph=(Math.sqrt(G)*this.t)%(2*Math.PI),err=Math.min(ph,2*Math.PI-ph);
+  if(err<.38){this.hits++;this.msg='HIT!';}else this.msg=T('miss','мимо');this.flash=.6;
+  if(this.hits>=3){say(`3 hits in ${this.tries} tries! One swing always takes T ≈ 2.0 s. A simple pendulum is perfectly predictable.`,`3 попадания за ${this.tries} попыток! Одно качание всегда длится T ≈ 2,0 с. Обычный маятник полностью предсказуем.`);
+    buttons([{t:T('Continue ▶','Дальше ▶'),main:true,on:levelDone}]);}},
+ draw(dt){this.t=(this.t||0)+dt;this.flash=Math.max(0,this.flash-dt);const th=.6*Math.cos(Math.sqrt(G)*this.t),px=380,py=70,s=330,tx=px+s*Math.sin(.6);
+  cx.setLineDash([8,8]);line([[tx,py+120],[tx,py+s+50]],C.mut,2);cx.setLineDash([]);
+  const p=[px+s*Math.sin(th),py+s*Math.cos(th)];line([[px-55,py],[px+55,py]],C.mut,5);line([[px,py],p],C.ink,4);dot(...p,26,C.blue);
+  txt(T(`hits: ${this.hits} / 3`,`попадания: ${this.hits} / 3`),620,90,30);if(this.flash>0)txt(this.msg,620,140,34,this.msg==='HIT!'?C.green:C.red,'left',800);}};
+
+LV[2]={title:['Two dance moves','Два танца'],init(){this.ratio=0;this.run=false;this.y=null;this.h=[];this.target='slow';this.found={slow:0,fast:0};
+  say("Pick where the bottom arm starts (slider: θ2/θ1), then Release. First find the SLOW mode: both arms swing perfectly together.","Выбери, откуда стартует нижнее звено (ползунок: θ2/θ1), и нажми «Отпустить». Сначала найди МЕДЛЕННУЮ моду: звенья качаются ровно вместе.");this.ui();},
+ ui(){if(this.found.slow&&this.found.fast){buttons([{t:T('Continue ▶','Дальше ▶'),main:true,on:levelDone}]);return;}
+  buttons([{range:{min:-3,max:3,step:.01,value:this.ratio},id:'rr',aria:'start ratio',oninput:e=>{this.ratio=+e.target.value;}},
+           {t:this.run?T('Stop ■','Стоп ■'):T('Release ▶','Отпустить ▶'),main:true,on:()=>this.toggle()}]);},
+ purity(){const r2=Math.SQRT2,a=(1+this.ratio/r2)/2,b=(1-this.ratio/r2)/2,s=a*a,f=b*b;return(this.target==='slow'?s:f)/(s+f+1e-12);},
+ toggle(){if(!this.run){this.y=[.12,.12*this.ratio,0,0];this.h=[];this.run=true;this.ui();return;}
+  this.run=false;const p=this.purity();
+  if(p>.97){this.found[this.target]=1;if(this.target==='slow'){this.target='fast';
+      say(`${(p*100).toFixed(0)}% slow mode! Both arms together, θ2 ≈ 1.41·θ1, one swing ≈ 2.6 s. Now find the FAST mode: arms in opposite directions.`,`${(p*100).toFixed(0)}% медленной моды! Звенья вместе, θ2 ≈ 1,41·θ1, качание ≈ 2,6 с. Теперь найди БЫСТРУЮ: звенья навстречу.`);}
+    else say(`${(p*100).toFixed(0)}% fast mode! Opposite directions, θ2 ≈ −1.41·θ1, one swing ≈ 1.1 s. Any small swing is a mix of these two.`,`${(p*100).toFixed(0)}% быстрой моды! Навстречу, θ2 ≈ −1,41·θ1, качание ≈ 1,1 с. Любое малое качание — смесь этих двух.`);}
+  else say(`Only ${(p*100).toFixed(0)}% ${this.target} mode: it's a mix, see how the graph wobbles? Hint: √2 ≈ 1.41.`,`Только ${(p*100).toFixed(0)}% ${this.target==='slow'?'медленной':'быстрой'} моды: это смесь, видишь, как график гуляет? Подсказка: √2 ≈ 1,41.`);
+  this.ui();},
+ draw(dt){if(this.run){this.y=steps(this.y,dt,4);this.h.push([this.y[0],this.y[1]]);if(this.h.length>360)this.h.shift();}
+  const y=this.run?this.y:[.12,.12*this.ratio,0,0];pend([y[0]*2.2,y[1]*2.2,0,0],190,110,140);
+  txt(`θ2 / θ1 = ${this.ratio>=0?'+':''}${this.ratio.toFixed(2)}`,190,60,26,C.ink,'center',800);
+  const gx=370,gy=80,gw=400,gh=330;graphBox(gx,gy,gw,gh);line([[gx,gy+gh/2],[gx+gw,gy+gh/2]],C.grid,1);
+  txt('θ1',gx+12,gy+18,20,C.blue);txt('θ2',gx+50,gy+18,20,C.orange);
+  [0,1].forEach(k=>{const pts=this.h.map((h,i)=>[gx+gw*i/360,gy+gh/2-h[k]*gh*1.1]);if(pts.length>1)line(pts,k?C.orange:C.blue,3);});
+  ['slow','fast'].forEach((m,i)=>txt(`${T(m+' mode',m==='slow'?'медленная':'быстрая')}: ${this.found[m]?'✓':'—'}`,gx,gy+gh+40+i*34,22,this.found[m]?C.green:C.mut));}};
+
+LV[3]={title:['Predict the chaos','Предскажи хаос'],R:[1,3,10],init(){this.round=0;this.score=0;this.start();},
+ start(){const a=2+Math.random()*.6;this.y=[a,a+(Math.random()-.5)*.6,0,0];this.g=null;this.run=false;this.tt=0;this.tr=[];this.res=null;
+  const s=this.R[this.round];say(`Round ${this.round+1}/3: tap on the picture where the ORANGE weight will be after ${s} s.`,`Раунд ${this.round+1}/3: нажми на картинке, где будет ОРАНЖЕВЫЙ груз через ${s} с.`);
+  buttons([{t:T('Tap the picture ↑','Нажми на картинку ↑'),dis:true}]);},
+ tapAt(x,y){if(this.g||this.run)return;this.g=[x,y];this.run=true;},
+ draw(dt){const T0=this.R[this.round];if(this.run){const h=Math.min(dt*1.5,T0-this.tt);if(h>0){this.y=steps(this.y,h,8);this.tt+=h;}
+   this.tr.push(bobs(this.y,400,290,130)[1]);if(this.tr.length>220)this.tr.shift();
+   if(this.tt>=T0-1e-9){this.run=false;const p=bobs(this.y,400,290,130)[1],d=Math.hypot(p[0]-this.g[0],p[1]-this.g[1])/130,pts=Math.max(0,Math.round(100-d*45));this.score+=pts;this.res=d;
+    const end=[T("After 1 s it's still kind of predictable.","Через 1 с ещё более-менее предсказуемо."),T("After 3 s it's already hard: it flipped and looped.","Через 3 с уже трудно: перевернулся и сделал петлю."),T("After 10 s it's pure luck. That's chaos!","Через 10 с — чистая удача. Это хаос!")][this.round];
+    say(`You were ${d.toFixed(2)} m away: +${pts} points. ${end}`,`Промах ${d.toFixed(2)} м: +${pts} очков. ${end}`);
+    buttons([{t:this.round<2?T('Next round ▶','Следующий раунд ▶'):T('Continue ▶','Дальше ▶'),main:true,on:()=>{if(this.round<2){this.round++;this.start();}else levelDone();}}]);}}
+  trail(this.tr,C.orange);pend(this.y,400,290,130);
+  if(this.g){line([[this.g[0]-14,this.g[1]-14],[this.g[0]+14,this.g[1]+14]],C.red,5);line([[this.g[0]-14,this.g[1]+14],[this.g[0]+14,this.g[1]-14]],C.red,5);}
+  txt(`t = ${this.tt.toFixed(2)} s`,600,60,28);txt(T(`score ${this.score}`,`очки ${this.score}`),600,100,22,C.mut);}};
+
+LV[4]={title:['Butterfly twins','Близнецы-бабочки'],E:[-1,-3,-6,-9,-12,-15],init(){this.ei=1;this.tab=[];this.reset();
+  say("Two pendulums that start almost the same. Choose the difference, press Start, and see how long they stay together. Goal: 30 seconds!","Два маятника стартуют почти одинаково. Выбери разницу, нажми «Старт» и смотри, сколько они продержатся вместе. Цель — 30 секунд!");this.ui();},
+ reset(){const d=10**this.E[this.ei],a=2.1;this.A=[a,a,0,0];this.B=[a+d,a,0,0];this.tt=0;this.sep=[];this.split=null;this.run=false;},
+ ui(){const done=this.tab.some(r=>r[0]<=-12);buttons([{t:'◀ ×1000',dis:this.run||this.ei===0,on:()=>{this.ei--;this.reset();this.ui();}},
+   {t:`10^${this.E[this.ei]} rad`,dis:true},{t:'÷1000 ▶',dis:this.run||this.ei===this.E.length-1,on:()=>{this.ei++;this.reset();this.ui();}},
+   {t:this.run?T('Stop ■','Стоп ■'):T('Start ▶','Старт ▶'),main:!done,on:()=>{if(this.run){this.run=false;}else{this.reset();this.run=true;}this.ui();}},
+   ...(done?[{t:T('Continue ▶','Дальше ▶'),main:true,on:levelDone}]:[])]);},
+ draw(dt){if(this.run){const h=dt*2;this.A=steps(this.A,h,8);this.B=steps(this.B,h,8);this.tt+=h;const s=Math.hypot(this.A[0]-this.B[0],this.A[1]-this.B[1]);this.sep.push([this.tt,Math.max(s,1e-16)]);
+   if(this.split===null&&s>.5){this.split=this.tt;this.run=false;const e=this.E[this.ei];this.tab.push([e,this.split]);
+    say(e>-12?`Split after ${this.split.toFixed(1)} s with 10^${e} rad. Make the difference smaller and try again!`:`Split after ${this.split.toFixed(1)} s, even at computer precision! The error grows ×10 every 1.7 s, so prediction has a time limit of about 20 s.`,
+        e>-12?`Разошлись через ${this.split.toFixed(1)} с при 10^${e} рад. Уменьши разницу и попробуй снова!`:`Разошлись через ${this.split.toFixed(1)} с, даже с точностью компьютера! Ошибка растёт в 10 раз каждые 1,7 с, поэтому предел прогноза — около 20 с.`);this.ui();}
+   if(this.tt>40){this.run=false;this.ui();}}
+  pend(this.B,200,210,80,C.orange,C.orange,12);pend(this.A,200,210,80,C.blue,C.blue,12);txt(`t = ${this.tt.toFixed(1)} s`,190,420,28,C.ink,'center');
+  const gx=380,gy=70,gw=390,gh=330;graphBox(gx,gy,gw,gh);const ly=v=>gy+gh*(1-(Math.log10(v)+16)/17);
+  [-15,-12,-9,-6,-3,0].forEach(e=>{line([[gx,ly(10**e)],[gx+gw,ly(10**e)]],C.grid,1);txt(`10^${e}`,gx-6,ly(10**e),15,C.mut,'right');});
+  [0,10,20,30,40].forEach(s=>txt(`${s}s`,gx+gw*s/40,gy+gh+16,15,C.mut,'center'));
+  const pts=this.sep.filter(p=>p[0]<=40).map(p=>[gx+gw*p[0]/40,ly(p[1])]);if(pts.length>1)line(pts,C.red,3);
+  this.tab.slice(-4).forEach((r,i)=>txt(`10^${r[0]} → ${r[1].toFixed(1)} s`,gx,gy+gh+48+i*28,20));}};
+
+LV[5]={title:['Lie detector','Детектор лжи'],S:[.1,.05,.02,.01,.005],init(){this.m='RK4';this.hi=2;this.runs=[];this.win=false;
+  say("Choose a method and a step, then Run 20 s. Goal: energy error below 1e-5 with the LEAST work (fewest calculations).","Выбери метод и шаг, нажми «Запуск 20 с». Цель: ошибка энергии меньше 1e-5 с НАИМЕНЬШЕЙ работой (меньше вычислений).");this.ui();},
+ ui(){buttons([{t:`${T('method','метод')}: ${this.m}`,on:()=>{this.m=this.m==='RK4'?'DOP':'RK4';this.ui();}},
+   {t:'h −',dis:this.hi===this.S.length-1,on:()=>{this.hi++;this.ui();}},{t:`h = ${this.S[this.hi]} s`,dis:true},{t:'h +',dis:this.hi===0,on:()=>{this.hi--;this.ui();}},
+   {t:T('Run 20 s ▶','Запуск 20 с ▶'),main:!this.win,on:()=>this.go()},...(this.win?[{t:T('Continue ▶','Дальше ▶'),main:true,on:levelDone}]:[])]);},
+ go(){const h=this.S[this.hi];let y=[1,1,0,0];const E0=energy(y),n=Math.round(20/h),f=this.m==='RK4'?rk4:dop5,cur=[];
+  for(let i=0;i<n;i++){y=f(y,h);if(i%Math.max(1,Math.floor(n/200))===0)cur.push(Math.abs(energy(y)-E0)/E0);}
+  const err=Math.abs(energy(y)-E0)/E0,ev=n*(this.m==='RK4'?4:6),ok=err<1e-5;this.runs.push([this.m,h,ev,err,cur]);
+  if(ok){this.win=true;say(`${this.m}, h = ${h}: error ${err.toExponential(1)}, ${ev} calculations. Passed!${ev<=2400?' That\'s the least possible work!':' Can you do it with less work?'} Halving h cuts RK4's error ~16× and DOP's ~32×.`,
+                         `${this.m}, h = ${h}: ошибка ${err.toExponential(1)}, ${ev} вычислений. Пройдено!${ev<=2400?' Это минимально возможная работа!':' Получится с меньшей работой?'} Шаг вдвое меньше — ошибка RK4 падает в ~16 раз, DOP — в ~32.`);}
+  else say(`${this.m}, h = ${h}: energy error ${err.toExponential(1)}. Too big: energy appeared from nowhere! Try a smaller step or the other method.`,`${this.m}, h = ${h}: ошибка энергии ${err.toExponential(1)}. Слишком много: энергия взялась из ниоткуда! Уменьши шаг или смени метод.`);
+  this.ui();},
+ draw(){txt(`${T('method','метод')}: ${this.m}`,40,60,28,this.m==='RK4'?C.blue:C.orange,'left',800);txt(`h = ${this.S[this.hi]} s`,40,100,24);
+  txt(T('RK4: 4 checks per step, error ~ h⁴','RK4: 4 проверки за шаг, ошибка ~ h⁴'),40,140,18,C.mut);txt(T('DOP: 6 checks per step, error ~ h⁵','DOP: 6 проверок за шаг, ошибка ~ h⁵'),40,166,18,C.mut);
+  const gx=40,gy=200,gw=720,gh=230;graphBox(gx,gy,gw,gh);const ly=v=>gy+gh*(1-(Math.log10(Math.max(v,1e-12))+12)/12);
+  line([[gx,ly(1e-5)],[gx+gw,ly(1e-5)]],C.green,2);txt(T('goal: 1e-5','цель: 1e-5'),gx+gw-8,ly(1e-5)-14,16,C.green,'right');
+  this.runs.slice(-4).forEach(r=>{const c=r[4],pts=c.map((v,i)=>[gx+gw*i/Math.max(1,c.length-1),ly(v)]);if(pts.length>1)line(pts,r[0]==='RK4'?C.blue:C.orange,2);});
+  this.runs.slice(-3).forEach((r,i)=>txt(`${r[0]}  h=${r[1]}  ${r[2]} ${T('calcs','выч.')}  ${r[3].toExponential(1)}${r[3]<1e-5?'  ✓':''}`,40,470+i*32,20,r[3]<1e-5?C.green:C.ink));}};
+
+function startLevel(n){mode='level';L=Object.create(LV[n]);L.n=n;L.t=0;head(LV[n].title[lang],T(`level ${n}`,`уровень ${n}`));L.init();}
+
+// ---------------------------------------------------------------- events + loop
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*VW/r.width,y=(e.clientY-r.top)*VH/r.height;
+  if(mode==='level'&&L.tapAt)L.tapAt(x,y);else if(mode==='story')next();});
+$('lang').onclick=()=>{lang=1-lang;render();if(mode==='story')storyAt(idx);else{head(LV[L.n].title[lang],T(`level ${L.n}`,`уровень ${L.n}`));typeT=-1e9;L.ui?L.ui():0;}};
+addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'||e.key==='ArrowRight'){if(mode==='story'){e.preventDefault();next();}}});
+function route(){const m=location.hash.match(/^#level-([1-5])$/);if(m)startLevel(+m[1]);else storyAt(0);}
+addEventListener('hashchange',route);
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;t+=dt;
+  cx.clearRect(0,0,VW,VH);
+  try{if(mode==='story')drawStory(dt);else L.draw(dt);}catch(err){console.error(err);}
+  const s=curLine(),n=Math.min(s.length,Math.floor((now-typeT)/18));$('line').textContent=s.slice(0,Math.max(0,n));
+  $('face').classList.toggle('speak',n<s.length);
+  requestAnimationFrame(loop);}
+route();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
